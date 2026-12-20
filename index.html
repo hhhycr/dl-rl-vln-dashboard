@@ -544,7 +544,8 @@
     border: 1px solid color-mix(in srgb, var(--ok) 25%, var(--border));
   }
   .quiz-ans.show { display: block; }
-  .quiz-add-row { display: flex; gap: 6px; margin-top: 12px; }
+  .quiz-add-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .quiz-add-row .input { flex: 1 1 180px; }
   .grade-bar {
     margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border);
   }
@@ -563,6 +564,57 @@
   .grade-btn.g-hard strong { color: var(--sky-text); }
   .grade-btn.g-good:hover { border-color: var(--ok); background: var(--ok-bg); }
   .grade-btn.g-good strong { color: var(--ok-text); }
+  .grade-btn.is-picked { border-width: 1.8px; }
+  .grade-btn.g-again.is-picked { border-color: var(--rev); background: var(--rev-bg); }
+  .grade-btn.g-hard.is-picked { border-color: var(--sky); background: var(--sky-bg); }
+  .grade-btn.g-good.is-picked { border-color: var(--ok); background: var(--ok-bg); }
+
+  /* Auto-grader UI */
+  .quiz-engine-bar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 8px 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border);
+    margin-bottom: 12px; font-size: 12px; color: var(--text-2);
+  }
+  .engine-pill {
+    display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--text);
+  }
+  .ai-cfg-panel {
+    display: none; padding: 12px 13px; border-radius: 11px; background: var(--surface-2);
+    border: 1px solid var(--border); margin-bottom: 12px; font-size: 12.5px;
+  }
+  .ai-cfg-panel.open { display: block; }
+  .quiz-submit-bar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--border);
+  }
+  .q-fb {
+    margin-top: 9px; padding: 9px 11px; border-radius: 9px; font-size: 12.3px; line-height: 1.55;
+    border: 1px solid var(--border); background: var(--surface-2);
+  }
+  .q-fb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 5px; font-weight: 600; }
+  .q-score { font: 700 11.5px var(--mono); padding: 1px 7px; border-radius: 99px; }
+  .q-score.hi { background: var(--ok-bg); color: var(--ok-text); }
+  .q-score.mid { background: var(--sky-bg); color: var(--sky-text); }
+  .q-score.lo { background: var(--rev-bg); color: var(--rev-text); }
+  .pt-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+  .pt-chip { font-size: 11px; padding: 1px 7px; border-radius: 6px; font-weight: 500; }
+  .pt-hit { background: var(--ok-bg); color: var(--ok-text); }
+  .pt-miss { background: var(--rev-bg); color: var(--rev-text); }
+  .grade-summary {
+    margin-top: 14px; padding: 13px 15px; border-radius: 12px;
+    border: 1.5px solid var(--border); background: var(--surface-2);
+    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  }
+  .grade-summary.g-good { border-color: color-mix(in srgb, var(--ok) 45%, var(--border)); background: var(--ok-bg); }
+  .grade-summary.g-hard { border-color: color-mix(in srgb, var(--sky) 45%, var(--border)); background: var(--sky-bg); }
+  .grade-summary.g-again { border-color: color-mix(in srgb, var(--rev) 45%, var(--border)); background: var(--rev-bg); }
+  .summary-score { font: 700 26px/1 var(--mono); letter-spacing: -.03em; min-width: 64px; text-align: center; }
+  .grade-summary.g-good .summary-score { color: var(--ok-text); }
+  .grade-summary.g-hard .summary-score { color: var(--sky-text); }
+  .grade-summary.g-again .summary-score { color: var(--rev-text); }
+  .score-tag { font: 600 10.5px var(--mono); padding: 0 6px; line-height: 18px; border-radius: 6px; background: var(--ok-bg); color: var(--ok-text); }
+  .score-tag.mid { background: var(--sky-bg); color: var(--sky-text); }
+  .score-tag.lo { background: var(--rev-bg); color: var(--rev-text); }
 
   .toast {
     position: fixed; left: 50%; bottom: 24px; z-index: 200; transform: translate(-50%, 12px);
@@ -848,6 +900,7 @@
 <script>
   const STORAGE_KEY = 'dl_rl_vln_learning_dashboard_v1';
   const SYNC_KEY = 'dl_rl_vln_sync_cfg_v1';
+  const AI_KEY = 'dl_rl_vln_ai_cfg_v1';
   const GIST_FILE = 'dl-rl-vln-learning-progress.json';
   const NB = 'D:\\rl_control_learn\\deep_learning\\d2l-pytorch\\';
   const D2L = 'https://zh.d2l.ai/';
@@ -1246,6 +1299,135 @@
     { id: 'log-init-1', date: '2026-12-19', track: 'Transformer', text: '升级看板：加入遗忘曲线「待复习」状态、主动回忆自测题库与 L1–L4 掌握程度分级。' }
   ];
 
+  // 内置采分点规则库（与 DEFAULT_TASKS 各题一一对应，不写入 JSON，零配置离线精准批改）
+  const RUBRIC_BANK = {
+    'dl-1': [
+      [['结果形状 (2,3,4)', /2\s*[,，×x\*]\s*3\s*[,，×x\*]\s*4/i], ['广播机制', /广播|broadcast/i], ['尾部右对齐/维度为1扩展', /右对齐|尾部|从后|末尾|为\s*1|相等|扩展/i]],
+      [['梯度默认累加', /累加|叠加|相加|accumulat/i], ['清零避免旧批次污染', /清零|清空|上一|旧梯度|错误|污染|zero_grad/i]],
+      [['no_grad停用计算图/省显存', /no_grad|推理|验证|不追踪|计算图|显存|memory/i], ['detach脱离计算图且共享数据', /detach|脱离|截断|共享|target|目标网络/i]]
+    ],
+    'dl-2': [
+      [['前向+算loss', /model|前向|forward|loss/i], ['zero_grad清零梯度', /zero_grad/i], ['backward反向传播', /backward/i], ['step更新参数与顺序逻辑', /step|更新|顺序|先清零|再更新/i]],
+      [['全量GD慢/显存大', /全量|慢|开销|显存|内存/i], ['单样本难并行/噪声大', /单样本|并行|GPU|噪声|抖动|震荡/i], ['小批量兼顾并行与随机性', /小批量|mini|平衡|并行|泛化|极小/i]]
+    ],
+    'dl-3': [
+      [['不应再加Softmax', /不应|不要|不用|不需要|不能|不加/i], ['内部已融合LogSoftmax+NLL', /内置|内部|融合|自带|logsoftmax|nll/i], ['数值稳定/防溢出', /溢出|数值|稳定|重复|梯度/i]],
+      [['判断为过拟合', /过拟合|overfit/i], ['给出至少1种有效缓解手段', /数据增强|增大数据|正则|weight.?decay|权重衰减|dropout|早停|early.?stop|减小.*容量|简化/i]]
+    ],
+    'dl-4': [
+      [['退化为单层线性变换', /单层|一层|线性|矩阵相乘|等价/i], ['无法拟合非线性', /非线性|表达能力|拟合/i]],
+      [['影响Dropout行为', /dropout|随机丢弃|置零/i], ['影响BatchNorm统计量', /batchnorm|bn|均值|方差|滑动平均/i]],
+      [['连乘导致指数衰减或爆炸', /连乘|链式|特征值|衰减|爆炸|消失/i], ['初始化保持方差跨层稳定', /方差|稳定|恒定|xavier|kaiming|分布/i]]
+    ],
+    'dl-5': [
+      [['只存参数字典更解耦', /参数|字典|权重|解耦|不绑定|类定义/i], ['跨环境/重构更安全稳定', /重构|路径|迁移|安全|稳定|灵活|加载/i]],
+      [['普通list不会被PyTorch注册', /注册|看不到|parameters|to\(|设备|找不到/i], ['改用ModuleList或Sequential', /modulelist|sequential/i]],
+      [['Parameter用于可学习权重', /parameter|可学习|梯度|更新|反向/i], ['register_buffer用于非梯度持久状态', /buffer|不更新|无梯度|保存|迁移|均值|位置编码/i]]
+    ],
+    'dl-6': [
+      [['一阶矩平滑方向(动量)', /一阶|动量|momentum|方向|平滑|震荡/i], ['二阶矩自适应缩放学习率', /二阶|平方|自适应|缩放|步长|稀疏/i]],
+      [['原始Adam正则被自适应分母扭曲', /l2|扭曲|耦合|分母|自适应/i], ['AdamW解耦权重衰减泛化更稳', /解耦|decoupl|权重衰减|weight.?decay|泛化/i]],
+      [['初期估计不准易震荡/爆炸', /初期|随机|二阶矩|不准|爆炸|饱和|不稳定/i], ['Warmup温和启动', /温和|逐步|渐进|预热|warmup|平滑/i]]
+    ],
+    'dl-7': [
+      [['闭环四步：数据/模型/训练循环/保存加载', /数据|mlp|linear|backward|state_dict|load|曲线|跑通/i]],
+      [['检查张量形状/广播', /形状|shape|广播/i], ['检查学习率/优化器步骤', /学习率|lr|step|zero_grad|梯度/i], ['检查数据归一化或loss', /归一化|标准化|loss|标签|数据/i]]
+    ],
+    'tr-1': [
+      [['RNN固定长度状态瓶颈', /固定|压缩|瓶颈|长序列|遗忘/i], ['注意力保留全部K/V动态加权读取', /保留|动态|加权|检索|查找|任意距离|直接/i]],
+      [['Q与K特征维度必须一致', /q.*k|k.*q|维度一致|相同|d_?k|点积/i], ['K与V长度(条数)一致、d_v可不同', /长度|条数|序列|d_?v|不同|可以不/i]]
+    ],
+    'tr-2': [
+      [['点积方差随d_k放大', /方差|variance|放大|变大|过大|d_?k|维度/i], ['softmax进入饱和区/极端分布', /softmax|饱和|saturat|one-?hot|极端|尖锐/i], ['导致梯度消失难训练', /梯度|消失|为\s*0|趋近|变小|训练/i]],
+      [['先填-inf使exp为0', /-inf|负无穷|-1e|exp|为\s*0/i], ['保证有效位置概率和仍为1', /和为\s*1|归一化|概率分布|大于|小于\s*1|破坏/i]]
+    ],
+    'tr-3': [
+      [['投影并拆头(B,H,T,d_h)', /view|reshape|transpose|b.*h.*t|拆头|分头/i], ['算注意力得分(B,H,T,T)并加权V', /t.*t|得分|score|softmax|加权/i], ['拼接还原(B,T,d_model)再W_O投影', /拼接|concat|contiguous|w_?o|投影|b.*t.*d/i]],
+      [['多子空间并行捕获多种关系', /子空间|多种|不同关系|平均|塌缩|并行/i], ['总参数量与单头相同', /相同|不变|没有增加|降维|d_?model\/h/i]]
+    ],
+    'tr-4': [
+      [['置换等变/输出集合不变仅重排', /不变|重排|置换|等变|顺序不敏感|感知不到/i]],
+      [['旋转Q/K使内积只依赖相对距离', /旋转|相对|位移|m\s*-\s*n|距离/i], ['长上下文外推更强', /外推|更长|长序列|上下文/i]]
+    ],
+    'tr-5': [
+      [['Pre-Norm前向公式', /x\s*\+|attn.*norm|ffn.*norm|残差/i], ['Pre-Norm保留恒等残差路径梯度更稳', /恒等|梯度|稳定|深层|不易崩|路径/i]],
+      [['注意力仅线性加权缺非线性', /线性|加权|非线性/i], ['FFN提供逐位置非线性变换与容量', /ffn|前馈|升维|激活|非线性|知识|容量/i]]
+    ],
+    'tr-6': [
+      [['Q来自语言(长度L), K/V来自视觉(长度N)', /q.*语言|语言.*q|k.*视觉|视觉.*k/i], ['注意力形状(B,H,L,N)与输出(B,L,d)', /l\s*[,，×x\*]\s*n|n\s*[,，×x\*]\s*l|跨模态|对齐|聚合/i]],
+      [['Encoder双向无因果掩码', /双向|encoder|编码器|全可见/i], ['Decoder自注意因果掩码/交叉注意全看源序列', /因果|下三角|交叉|源序列|decoder/i]]
+    ],
+    'tr-7': [
+      [['图像块数 14×14=196', /196|14\s*[×x\*]\s*14/i], ['加上cls共197，形状(B,197,768)', /197|768/i]],
+      [['Conv2d(kernel=patch, stride=patch)', /conv2d|kernel|stride/i], ['flatten与transpose转成序列', /flatten|transpose|reshape|view/i]]
+    ],
+    'tr-8': [
+      [['并行计算3个位置(T-1)损失', /3\s*个|并行|t-1/i], ['输入右移预测下一词元[x2,x3,x4]', /右移|下一|x2.*x3.*x4|因果掩码/i]],
+      [['视觉编码器转视觉token并投影对齐', /vit|视觉.*token|投影|映射|嵌入/i], ['与文本token拼接输入LLM自回归输出动作', /拼接|concat|自回归|动作|航点|llm/i]]
+    ],
+    'tr-9': [
+      [['数学上完全精确注意力', /精确|exact|不是近似|无损/i], ['分块在线softmax+片上SRAM减少HBM读写', /分块|在线|sram|hbm|显存|io|物化/i]]
+    ],
+    'tr-10': [
+      [['只需新词元q_t查询历史K/V', /新词元|q_?t|历史.*k|历史.*v/i], ['历史词元的Q不再复用', /不再|用不到|过去.*q|历史.*q/i]]
+    ],
+    'rl-1': [
+      [['V(s)状态期望回报 vs Q(s,a)先做a再按策略', /v.*状态|q.*动作|期望|回报/i], ['V(s) = Σ π(a|s)Q(s,a)', /加权|求和|期望|π|策略/i]],
+      [['权衡眼前奖励与长远回报', /短视|远见|眼前|即时|长远|未来/i]]
+    ],
+    'rl-2': [
+      [['经验回放打破相关性/复用样本', /相关|独立|打破|复用|回放|buffer/i], ['目标网络冻结target避免追着跑发散', /冻结|固定|target|目标|震荡|发散|稳定/i]],
+      [['连续空间无法穷举argmax_a Q(s,a)', /argmax|最大值|穷举|连续|无限/i]]
+    ],
+    'rl-3': [
+      [['好动作升概率坏动作降概率', /提高|增大|降低|概率|log/i], ['全为正导致高方差/基线构造正负优势', /方差|基线|baseline|优势|正负|挤压/i]],
+      [['期望基于当前策略分布', /当前策略|分布|on-?policy|同策略|不匹配|重要性采样/i]]
+    ],
+    'rl-4': [
+      [['ratio r_t = π_new / π_old 与 clip(1±ε)', /ratio|r_?t|clip|1-?ε|1\+?ε|截断|比值/i], ['取min构成悲观下界限制单步更新幅度', /min|下界|幅度|过猛|崩|限制|步长/i]],
+      [['Actor输出策略、Critic估价值V(s)', /actor.*策略|critic.*价值|v\(s\)/i], ['GAE λ权衡偏差与方差', /偏差|方差|bias|variance|td|蒙特卡洛/i]]
+    ],
+    'rl-5': [
+      [['分布偏移(Covariate Shift)与误差累积', /分布偏移|covariate|误差累积|雪崩|未见过|偏离/i]],
+      [['学生自己探索状态并向专家请教纠偏动作', /学生|自己跑|专家|纠偏|聚合|student|dagger/i]]
+    ],
+    'rl-6': [
+      [['terminated任务结束价值为0', /terminated|结束|摔倒|成功|为\s*0/i], ['truncated超时截断需bootstrap V(s_next)', /truncated|超时|截断|bootstrap|v\(/i]],
+      [['检查归一化/动作尺度/奖励稀疏度', /归一化|尺度|限幅|动作|稀疏|奖励|explained/i]]
+    ],
+    'vln-1': [
+      [['学习残差增量+梯度直通防退化/消失', /残差|增量|恒等|梯度|回传|退化|消失/i], ['维度变化用1×1卷积对齐', /1\s*[×x\*]\s*1|卷积|对齐|投影|stride/i]],
+      [['去fc取通用视觉特征', /fc|分类|特征|语义|倒数/i], ['按ImageNet均值方差归一化/resize', /归一化|均值|方差|imagenet|resize/i]]
+    ],
+    'vln-2': [
+      [['对比学习拉近配对图文、推远非配对', /对比|余弦|相似度|拉近|推远|交叉熵/i], ['视觉特征自带开放词汇语义对齐', /语义|对齐|开放|语言|文本/i]],
+      [['标记有效词元与PAD填充位置', /pad|填充|1.*0|有效|忽略/i]]
+    ],
+    'vln-3': [
+      [['R2R离散导航图节点跳转 vs VLN-CE连续动作避障', /离散|图|节点|瞬移|连续|前进|转向|障碍/i]],
+      [['SR成功率 vs SPL路径长度加权', /成功率|路径长度|最短路径|加权|绕路/i]]
+    ],
+    'vln-4': [
+      [['动态拓扑图支持全局规划与长程回溯', /拓扑|全局|回溯|回跳|长程|候选/i]],
+      [['优势：开放泛化/无需建图', /泛化|开放|建图|大模型|端到端/i], ['挑战：延迟/长视频压缩/3D空间几何', /延迟|速度|压缩|3d|几何|空间|显存/i]]
+    ],
+    'vln-5': [
+      [['按错误类型归因（语言/视觉/停止/碰撞）', /语言|视觉|定位|停止|碰撞|避障|归因/i]]
+    ],
+    'def-1': [[['二维矩阵动量Newton-Schulz正交化', /正交|newton|schulz|矩阵|谱范数/i]]],
+    'def-2': [[['步长Δ与B/C依赖输入动态记住或遗忘', /输入|动态|选择|Δ|delta|遗忘|记住/i]]],
+    'def-3': [[['路由器只激活top-k专家控制FLOPs', /路由|router|top-?k|稀疏|激活|部分/i]]],
+    'def-4': [[['MSE取平均撞墙 vs 扩散建模多模态分布', /平均|撞墙|多模态|分布|采样/i]]],
+    'def-5': [[['策略熵正则鼓励探索且更鲁棒', /熵|探索|局部最优|鲁棒|随机/i]]]
+  };
+
+  const AI_PRESETS = {
+    deepseek: { name: 'DeepSeek 官方', endpoint: 'https://api.deepseek.com/chat/completions', model: 'deepseek-chat' },
+    siliconflow: { name: '硅基流动 SiliconFlow', endpoint: 'https://api.siliconflow.cn/v1/chat/completions', model: 'deepseek-ai/DeepSeek-V3' },
+    openai: { name: 'OpenAI', endpoint: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini' },
+    custom: { name: '自定义 OpenAI 兼容接口', endpoint: '', model: '' }
+  };
+
   const ICON = {
     sun: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
     moon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',
@@ -1364,7 +1546,161 @@
   }
 
   let state = loadState();
-  const ui = { expanded: new Set(), collapsed: new Set(['defer']), status: 'all', level: 'all', vlnOnly: false, search: '', quizTaskId: null };
+  const ui = {
+    expanded: new Set(), collapsed: new Set(['defer']), status: 'all', level: 'all', vlnOnly: false, search: '',
+    quizTaskId: null, quizDrafts: {}, quizResult: null, quizGrading: false, showAiCfg: false, quizBaseStage: null, quizLogId: null
+  };
+
+  /* ---------------- AI Grader Config (Local Only) ---------------- */
+  function loadAiCfg() {
+    try {
+      const p = JSON.parse(localStorage.getItem(AI_KEY));
+      if (p && typeof p === 'object') return Object.assign({ enabled: false, preset: 'deepseek', endpoint: AI_PRESETS.deepseek.endpoint, model: AI_PRESETS.deepseek.model, apiKey: '' }, p);
+    } catch (e) {}
+    return { enabled: false, preset: 'deepseek', endpoint: AI_PRESETS.deepseek.endpoint, model: AI_PRESETS.deepseek.model, apiKey: '' };
+  }
+  let aiCfg = loadAiCfg();
+  function saveAiCfg() { localStorage.setItem(AI_KEY, JSON.stringify(aiCfg)); }
+
+  function isNonAnswer(s) {
+    const t = (s || '').trim();
+    if (t.length < 3) return true;
+    return /^(不知道|忘了|忘记了|不会|没记住|不清楚|跳过|略|pass|none|idk|\?+|？+|\.+)$/i.test(t);
+  }
+
+  function extractDynamicRubric(refAns) {
+    const clean = (refAns || '').replace(/[（(][^）)]*[）)]/g, ' ');
+    const clauses = clean.split(/[；;。！!，,：:]+/).map((s) => s.trim()).filter((s) => s.length >= 4);
+    const pts = [];
+    for (const c of clauses.slice(0, 3)) {
+      const tokens = (c.match(/[A-Za-z_][A-Za-z0-9_.\-]{1,}|[\u4e00-\u9fa5]{2,4}/g) || [])
+        .filter((w) => !/^(因为|所以|如果|就是|可以|需要|表示|用于|通过|以及|但是|并且|而且|什么|一个|这个|那个|主要|一般|通常)$/.test(w));
+      if (tokens.length) {
+        const uniq = [...new Set(tokens)].slice(0, 4);
+        const re = new RegExp(uniq.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'i');
+        pts.push([c.length > 18 ? c.slice(0, 18) + '…' : c, re]);
+      }
+    }
+    return pts;
+  }
+
+  function localGradeTask(t, drafts) {
+    const qs = t.quiz || [];
+    const bank = RUBRIC_BANK[t.id] || [];
+    const items = qs.map((qItem, idx) => {
+      const ans = (drafts[idx] || '').trim();
+      if (isNonAnswer(ans)) {
+        return { idx, score: 0, hits: [], misses: (bank[idx] || []).map((p) => p[0]), comment: '未作答或记忆卡壳，建议先看参考要点再闭卷复述一遍。' };
+      }
+      const pts = bank[idx] || extractDynamicRubric(qItem.a || '');
+      const hits = [], misses = [];
+      pts.forEach(([label, re]) => {
+        if (re.test(ans)) hits.push(label);
+        else misses.push(label);
+      });
+      let score = 0;
+      if (pts.length) {
+        score = Math.round((hits.length / pts.length) * 100);
+        // 若未命中正则但与参考答案有较多专业词重叠，给适度过程分（避免完全误判为 0）
+        if (score === 0 && ans.length >= 12) {
+          const refTokens = new Set((qItem.a || '').match(/[A-Za-z_]{3,}|[\u4e00-\u9fa5]{2}/g) || []);
+          const userTokens = ans.match(/[A-Za-z_]{3,}|[\u4e00-\u9fa5]{2}/g) || [];
+          const overlap = userTokens.filter((w) => refTokens.has(w)).length;
+          if (overlap >= 2) score = Math.min(45, overlap * 12);
+        }
+      } else {
+        score = ans.length >= 15 ? 80 : 50;
+      }
+      const comment = score >= 80
+        ? '核心要点覆盖到位，表述清晰。'
+        : (score >= 50 ? '答出部分关键点，但还漏了核心细节，建议重点补齐标红要点。' : '关键采分点基本未命中，建议对照下方参考要点重新梳理逻辑。');
+      return { idx, score, hits, misses, comment };
+    });
+    const avg = items.length ? Math.round(items.reduce((s, x) => s + x.score, 0) / items.length) : 0;
+    const grade = avg >= 80 ? 'good' : (avg >= 50 ? 'hard' : 'again');
+    const summary = grade === 'good'
+      ? '整体掌握扎实，核心原理与细节均已到位，可以拉长复习间隔。'
+      : (grade === 'hard' ? '有大致印象但存在盲区，建议重点消化遗漏点并在短期内复测。' : '这部分记忆已经较模糊，已为你保留在「待复习」队列，明天重测巩固。');
+    return { engine: 'local', score: avg, grade, summary, items };
+  }
+
+  async function aiGradeTask(t, drafts) {
+    const m = MASTERY[t.mastery] || MASTERY.L2;
+    const qaList = (t.quiz || []).map((q, i) => ({
+      index: i,
+      question: q.q,
+      reference: q.a,
+      student_answer: (drafts[i] || '').trim() || '（未作答）'
+    }));
+    const sysPrompt = '你是一位严谨但友善的深度学习与强化学习助教。请根据参考要点和目标掌握程度，对学生的自测回答逐题打分（0-100）并简要点评。必须严格返回合法 JSON，不要输出 Markdown 代码块以外的文字。JSON 格式：{"score": 0-100整数, "grade": "good"|"hard"|"again", "summary": "一句总评", "items": [{"idx": 0, "score": 0-100整数, "hits": ["答对要点"], "misses": ["遗漏或错误点"], "comment": "1-2句具体点评"}]}。评分标准：>=80为good，50-79为hard，<50为again。学生用自己语言表达正确意思应给高分，未作答或答错给低分。';
+    const userPrompt = `知识点：${t.title}\n目标掌握度：${m.full}（${t.criteria || m.tip}）\n题目与学生作答：\n${JSON.stringify(qaList, null, 2)}`;
+
+    const res = await fetch(aiCfg.endpoint.trim(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + aiCfg.apiKey.trim() },
+      body: JSON.stringify({
+        model: aiCfg.model.trim(),
+        temperature: 0.2,
+        messages: [{ role: 'system', content: sysPrompt }, { role: 'user', content: userPrompt }]
+      })
+    });
+    if (!res.ok) throw new Error(`API HTTP ${res.status}`);
+    const data = await res.json();
+    let content = data.choices?.[0]?.message?.content || '';
+    content = content.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+    const parsed = JSON.parse(content);
+    if (!parsed || !Array.isArray(parsed.items)) throw new Error('返回 JSON 格式不完整');
+    const score = Math.max(0, Math.min(100, Math.round(Number(parsed.score) || 0)));
+    const grade = ['good', 'hard', 'again'].includes(parsed.grade) ? parsed.grade : (score >= 80 ? 'good' : (score >= 50 ? 'hard' : 'again'));
+    return {
+      engine: 'ai',
+      modelName: aiCfg.model.trim(),
+      score,
+      grade,
+      summary: parsed.summary || '',
+      items: parsed.items.map((it, i) => ({
+        idx: typeof it.idx === 'number' ? it.idx : i,
+        score: Math.max(0, Math.min(100, Math.round(Number(it.score) || 0))),
+        hits: Array.isArray(it.hits) ? it.hits : [],
+        misses: Array.isArray(it.misses) ? it.misses : [],
+        comment: it.comment || ''
+      }))
+    };
+  }
+
+  async function runAutoGrade(id) {
+    const t = getTask(id);
+    if (!t || !(t.quiz && t.quiz.length)) { toast('当前没有可批改的题目'); return; }
+    // 先从 DOM 收集最新输入
+    document.querySelectorAll('.quiz-draft[data-qidx]').forEach((el) => {
+      ui.quizDrafts[Number(el.dataset.qidx)] = el.value;
+    });
+    const anyFilled = (t.quiz || []).some((_, i) => (ui.quizDrafts[i] || '').trim().length > 0);
+    if (!anyFilled) {
+      toast('请先至少写一题的回答，再点自动批改');
+      return;
+    }
+
+    let result = null;
+    if (aiCfg.enabled && aiCfg.apiKey && aiCfg.endpoint && aiCfg.model) {
+      ui.quizGrading = true;
+      renderQuizModal(t);
+      try {
+        result = await aiGradeTask(t, ui.quizDrafts);
+      } catch (err) {
+        toast(`AI 批改失败（${err.message}），已自动切换本地批改`);
+        result = localGradeTask(t, ui.quizDrafts);
+      }
+      ui.quizGrading = false;
+    } else {
+      result = localGradeTask(t, ui.quizDrafts);
+    }
+
+    ui.quizResult = result;
+    // 自动判定并立即应用掌握度与下次复习日期
+    applyGrade(t.id, result.grade, { auto: true, score: result.score, closeAfter: false });
+    renderQuizModal(t);
+  }
 
   /* ---------------- Cloud Sync (GitHub Private Gist) ---------------- */
   function loadSyncCfg() {
@@ -1704,24 +2040,27 @@
     renderAll();
   }
 
-  function gradeReview(id, grade) {
+  function applyGrade(id, grade, opts = {}) {
     const t = getTask(id);
     if (!t) return;
     const td = today();
-    const curStage = typeof t.reviewStage === 'number' ? t.reviewStage : 0;
+    const curStage = (ui.quizTaskId === id && typeof ui.quizBaseStage === 'number')
+      ? ui.quizBaseStage
+      : (typeof t.reviewStage === 'number' ? t.reviewStage : 0);
     let nextDays = 1;
     let msg = '';
+    if (typeof opts.score === 'number') t.lastQuizScore = opts.score;
     if (grade === 'again') {
       t.status = 'review';
       t.reviewStage = 0;
       t.nextReviewAt = addDays(td, 1);
-      msg = '已保留在待复习，明天再测一次效果更好';
+      msg = '判定：需巩固 · 保持待复习，明天重测 (+1天)';
     } else if (grade === 'hard') {
       t.status = 'done';
       t.updatedAt = td;
       nextDays = Math.max(2, REVIEW_INTERVALS[Math.min(curStage, REVIEW_INTERVALS.length - 1)]);
       t.nextReviewAt = addDays(td, nextDays);
-      msg = `已巩固，${nextDays} 天后再次提醒复习`;
+      msg = `判定：模糊 · 已标记掌握，${nextDays} 天后再巩固`;
     } else {
       t.status = 'done';
       t.updatedAt = td;
@@ -1729,19 +2068,27 @@
       t.reviewStage = nextStage;
       nextDays = REVIEW_INTERVALS[nextStage];
       t.nextReviewAt = addDays(td, nextDays);
-      msg = `清晰掌握 ✓ 下次复习：${nextDays} 天后（${t.nextReviewAt.slice(5)}）`;
+      msg = `判定：清晰掌握 ✓ 下次复习：${nextDays} 天后（${t.nextReviewAt.slice(5)}）`;
     }
-    bump();
-    state.logs.unshift({
-      id: 'log-' + Date.now(),
-      date: td,
-      track: trackOf(t).short,
-      text: `复习自测「${t.title}」→ ${grade === 'again' ? '需重测(+1天)' : grade === 'hard' ? `略模糊(+${nextDays}天)` : `已掌握(+${nextDays}天)`}`
-    });
+    const scoreNote = typeof opts.score === 'number' ? `（${opts.score}分）` : '';
+    const logText = `${opts.auto ? '自动批改' : '复习自测'}「${t.title}」${scoreNote} → ${grade === 'again' ? '需重测(+1天)' : grade === 'hard' ? `略模糊(+${nextDays}天)` : `已掌握(+${nextDays}天)`}`;
+    if (ui.quizTaskId === id && ui.quizLogId) {
+      const existing = state.logs.find((l) => l.id === ui.quizLogId);
+      if (existing) existing.text = logText;
+    } else {
+      bump();
+      const logId = 'log-' + Date.now();
+      if (ui.quizTaskId === id) ui.quizLogId = logId;
+      state.logs.unshift({ id: logId, date: td, track: trackOf(t).short, text: logText });
+    }
     save();
-    closeQuiz();
+    if (opts.closeAfter !== false) closeQuiz();
     renderAll();
     toast(msg);
+  }
+
+  function gradeReview(id, grade) {
+    applyGrade(id, grade, { auto: false, score: ui.quizResult?.score, closeAfter: true });
   }
 
   function buildAiPrompt(t) {
@@ -1954,6 +2301,7 @@
               ${t.code ? `<span class="code">${esc(t.code)}</span>` : ''}
               <span class="lvl lvl-${t.mastery}" title="${esc(m.tip)}">${m.short}</span>
               ${ptag}
+              ${typeof t.lastQuizScore === 'number' ? `<span class="score-tag ${t.lastQuizScore >= 80 ? '' : (t.lastQuizScore >= 50 ? 'mid' : 'lo')}">自测 ${t.lastQuizScore}分</span>` : ''}
               ${reviewHintText(t)}
               ${hasNote ? `<span class="note-flag">${ICON.note}笔记</span>` : ''}
             </div>
@@ -2085,6 +2433,11 @@
     const t = getTask(id);
     if (!t) return;
     ui.quizTaskId = id;
+    ui.quizDrafts = {};
+    ui.quizResult = null;
+    ui.quizGrading = false;
+    ui.quizBaseStage = typeof t.reviewStage === 'number' ? t.reviewStage : 0;
+    ui.quizLogId = null;
     renderQuizModal(t);
     $('#quizModal').classList.add('open');
   }
@@ -2092,14 +2445,20 @@
   function closeQuiz() {
     $('#quizModal').classList.remove('open');
     ui.quizTaskId = null;
+    ui.quizResult = null;
+    ui.quizGrading = false;
+    ui.quizBaseStage = null;
+    ui.quizLogId = null;
   }
 
   function renderQuizModal(t) {
     const m = MASTERY[t.mastery] || MASTERY.L2;
-    const curStage = typeof t.reviewStage === 'number' ? t.reviewStage : 0;
+    const curStage = typeof ui.quizBaseStage === 'number' ? ui.quizBaseStage : (typeof t.reviewStage === 'number' ? t.reviewStage : 0);
     const nextGoodDays = REVIEW_INTERVALS[Math.min(curStage + 1, REVIEW_INTERVALS.length - 1)];
     const hardDays = Math.max(2, REVIEW_INTERVALS[Math.min(curStage, REVIEW_INTERVALS.length - 1)]);
     const qs = t.quiz || [];
+    const res = ui.quizResult;
+    const aiReady = !!(aiCfg.enabled && aiCfg.apiKey && aiCfg.endpoint && aiCfg.model);
 
     $('#quizContent').innerHTML = `
       <div class="modal-head">
@@ -2114,61 +2473,155 @@
         <button type="button" class="btn btn-icon btn-ghost" data-action="close-quiz">✕</button>
       </div>
 
-      <div class="quiz-tip">
-        <div><b style="color:var(--text)">通关标准：</b>${esc(t.criteria || m.tip)}</div>
-        <div style="margin-top:4px;font-size:11.8px;color:var(--text-3)">
-          主动回忆法：先闭卷在脑中或下方输入框组织你的回答，再展开「参考要点」核对，卡壳的地方就是最该补的洞。
+      <div class="quiz-engine-bar">
+        <span class="engine-pill">
+          <span class="dot" style="background:${aiReady ? 'var(--accent)' : 'var(--ok)'}"></span>
+          批改引擎：${aiReady ? `AI 深度批改（${esc(aiCfg.model)}）` : '本地智能采分点批改（免配置离线可用）'}
+        </span>
+        <button type="button" class="btn btn-sm btn-ghost" data-action="toggle-ai-cfg">${ui.showAiCfg ? '收起设置' : '切换 / 配置 AI 批改'}</button>
+      </div>
+
+      <div class="ai-cfg-panel ${ui.showAiCfg ? 'open' : ''}">
+        <div style="margin-bottom:8px;color:var(--text-2);line-height:1.5">
+          默认使用<b>本地采分点批改</b>（免费、零延迟）。如需语义级深度点评，可填入 DeepSeek / 硅基流动 / OpenAI Key（仅存于本机浏览器，绝不上传 GitHub）。
+        </div>
+        <div class="field-row">
+          <div class="field" style="margin-bottom:8px">
+            <label>服务预设</label>
+            <select class="input" id="aiPreset">
+              ${Object.entries(AI_PRESETS).map(([k, v]) => `<option value="${k}" ${aiCfg.preset === k ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field" style="margin-bottom:8px">
+            <label>模型名称</label>
+            <input class="input mono" id="aiModel" value="${esc(aiCfg.model)}" placeholder="deepseek-chat" />
+          </div>
+        </div>
+        <div class="field" style="margin-bottom:8px">
+          <label>接口地址（Chat Completions Endpoint）</label>
+          <input class="input mono" id="aiEndpoint" value="${esc(aiCfg.endpoint)}" placeholder="https://api.deepseek.com/chat/completions" />
+        </div>
+        <div class="field" style="margin-bottom:8px">
+          <label>API Key（留空则使用本地采分点批改）</label>
+          <input class="input mono" id="aiKey" type="password" value="${esc(aiCfg.apiKey)}" placeholder="sk-..." autocomplete="off" />
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <label class="switch"><input type="checkbox" id="aiEnabled" ${aiCfg.enabled ? 'checked' : ''} /><span class="knob"></span>启用 AI 深度批改</label>
+          <button type="button" class="btn btn-sm btn-primary" data-action="save-ai-cfg">保存引擎设置</button>
         </div>
       </div>
 
-      ${qs.length ? qs.map((item, idx) => `
+      <div class="quiz-tip">
+        <div><b style="color:var(--text)">通关标准：</b>${esc(t.criteria || m.tip)}</div>
+        <div style="margin-top:4px;font-size:11.8px;color:var(--text-3)">
+          闭卷写下你的回答，点击下方<b>「提交并自动批改」</b>：系统会逐题打分、标出命中与遗漏要点，并自动判定掌握度与安排下次复习日。
+        </div>
+      </div>
+
+      ${qs.length ? qs.map((item, idx) => {
+        const fb = res && res.items ? res.items.find((x) => x.idx === idx) : null;
+        const scCls = fb ? (fb.score >= 80 ? 'hi' : (fb.score >= 50 ? 'mid' : 'lo')) : '';
+        return `
         <div class="quiz-card">
           <div class="quiz-q">
             <span class="quiz-type">${esc(item.type || '自测')}</span>
             <span>${idx + 1}. ${esc(item.q)}</span>
           </div>
-          <textarea class="quiz-draft" placeholder="先自己写 1–2 句关键思路或张量形状，再核对参考要点（不会强迫填写）…"></textarea>
+          <textarea class="quiz-draft" data-qidx="${idx}" placeholder="闭卷写下你的核心思路、公式或张量形状（写完点下方自动批改）…">${esc(ui.quizDrafts[idx] || '')}</textarea>
+          ${fb ? `
+            <div class="q-fb">
+              <div class="q-fb-head">
+                <span>${fb.score >= 80 ? '掌握到位' : (fb.score >= 50 ? '部分命中，存在遗漏' : '建议重点复习')}</span>
+                <span class="q-score ${scCls}">${fb.score} 分</span>
+              </div>
+              <div style="color:var(--text-2)">${esc(fb.comment)}</div>
+              ${(fb.hits && fb.hits.length) || (fb.misses && fb.misses.length) ? `
+                <div class="pt-chips">
+                  ${(fb.hits || []).map((h) => `<span class="pt-chip pt-hit">✓ ${esc(h)}</span>`).join('')}
+                  ${(fb.misses || []).map((ms) => `<span class="pt-chip pt-miss">漏：${esc(ms)}</span>`).join('')}
+                </div>` : ''}
+            </div>` : ''}
           <div class="quiz-ans-wrap">
-            <button type="button" class="btn btn-sm" data-action="toggle-ans" data-idx="${idx}">查看参考要点</button>
-            <div class="quiz-ans" id="qans-${idx}">${esc(item.a || '（自定义题目，请结合个人笔记或 AI 核对）')}</div>
+            <button type="button" class="btn btn-sm" data-action="toggle-ans" data-idx="${idx}">${fb ? '收起参考要点' : '查看参考要点'}</button>
+            <div class="quiz-ans ${fb ? 'show' : ''}" id="qans-${idx}"><b>参考要点：</b>${esc(item.a || '（自定义题目，请结合个人笔记或 AI 核对）')}</div>
           </div>
-        </div>
-      `).join('') : `<div class="quiz-card" style="color:var(--text-3);font-size:13px">该任务还没有预设自测题，可以在下方添加自己的易错题，或点击「复制 AI 考官题」让我出题考你。</div>`}
+        </div>`;
+      }).join('') : `<div class="quiz-card" style="color:var(--text-3);font-size:13px">该任务还没有预设自测题，可以在下方添加自己的易错题，或点击「复制 AI 考官题」让我出题考你。</div>`}
+
+      ${qs.length ? `
+        <div class="quiz-submit-bar">
+          <span style="font-size:12px;color:var(--text-3)">${res ? '修改答案后可重新批改' : '写完后自动判分并安排复习间隔'}</span>
+          <div style="display:flex;gap:8px;align-items:center">
+            <button type="button" class="btn btn-primary" data-action="auto-grade" data-id="${t.id}" ${ui.quizGrading ? 'disabled' : ''}>
+              ${ICON.spark} ${ui.quizGrading ? '正在批改中…' : (res ? '重新自动批改' : '提交并自动批改')}
+            </button>
+          </div>
+        </div>` : ''}
+
+      ${res ? `
+        <div class="grade-summary g-${res.grade}">
+          <div class="summary-score">${res.score}<span style="font-size:13px;font-weight:500">分</span></div>
+          <div style="flex:1;min-width:200px">
+            <div style="font-weight:650;font-size:14px;margin-bottom:2px">
+              自动判定：${res.grade === 'good' ? '清晰掌握 ✓（已自动设为已掌握并拉长间隔）' : (res.grade === 'hard' ? '模糊 / 需巩固（已安排短期复测）' : '忘了 / 卡壳（已保留待复习，明天重测）')}
+            </div>
+            <div style="font-size:12.3px;color:var(--text-2)">${esc(res.summary)} ${res.engine === 'ai' ? `· 由 ${esc(res.modelName)} 批改` : '· 由内置采分点引擎批改'}</div>
+          </div>
+          <button type="button" class="btn btn-sm btn-primary" data-action="close-quiz">完成</button>
+        </div>` : ''}
 
       <form class="quiz-add-row" id="addQuizForm">
-        <input class="input" id="newQuizQ" placeholder="补充一道你自己容易忘的自测题（回车添加）…" />
-        <button type="submit" class="btn btn-sm">+ 加一题</button>
+        <input class="input" id="newQuizQ" placeholder="补充一道自测题…" />
+        <input class="input" id="newQuizA" placeholder="参考要点（可选，用于自动批改）…" />
+        <button type="submit" class="btn btn-sm">+ 加题</button>
       </form>
 
       <div class="grade-bar">
         <div class="grade-title">
-          <span>自测结果评估（自动安排下次复习时间）</span>
+          <span>${res ? '自动判定已生效（如与体感不符可手动微调）' : '或直接手动评估掌握度'}</span>
           <button type="button" class="btn btn-sm btn-ghost" data-action="ai-prompt" data-id="${t.id}">${ICON.spark} 复制 AI 深度追问</button>
         </div>
         <div class="grade-grid">
-          <button type="button" class="grade-btn g-again" data-action="grade" data-id="${t.id}" data-grade="again">
-            <strong>忘了 / 卡壳</strong>
+          <button type="button" class="grade-btn g-again ${res && res.grade === 'again' ? 'is-picked' : ''}" data-action="grade" data-id="${t.id}" data-grade="again">
+            <strong>忘了 / 卡壳${res && res.grade === 'again' ? ' · 当前' : ''}</strong>
             <span>保持待复习 · 明天重测 (+1天)</span>
           </button>
-          <button type="button" class="grade-btn g-hard" data-action="grade" data-id="${t.id}" data-grade="hard">
-            <strong>模糊 / 靠提示</strong>
+          <button type="button" class="grade-btn g-hard ${res && res.grade === 'hard' ? 'is-picked' : ''}" data-action="grade" data-id="${t.id}" data-grade="hard">
+            <strong>模糊 / 靠提示${res && res.grade === 'hard' ? ' · 当前' : ''}</strong>
             <span>标记已掌握 · ${hardDays} 天后再巩固</span>
           </button>
-          <button type="button" class="grade-btn g-good" data-action="grade" data-id="${t.id}" data-grade="good">
-            <strong>清晰掌握 ✓</strong>
+          <button type="button" class="grade-btn g-good ${res && res.grade === 'good' ? 'is-picked' : ''}" data-action="grade" data-id="${t.id}" data-grade="good">
+            <strong>清晰掌握 ✓${res && res.grade === 'good' ? ' · 当前' : ''}</strong>
             <span>拉长间隔 · ${nextGoodDays} 天后复习</span>
           </button>
         </div>
       </div>`;
+
+    // 实时保存草稿，防止切换设置时丢失
+    $('#quizContent').querySelectorAll('.quiz-draft[data-qidx]').forEach((ta) => {
+      ta.addEventListener('input', () => { ui.quizDrafts[Number(ta.dataset.qidx)] = ta.value; });
+    });
+
+    const presetSel = $('#aiPreset');
+    if (presetSel) {
+      presetSel.addEventListener('change', () => {
+        const p = AI_PRESETS[presetSel.value];
+        if (p && presetSel.value !== 'custom') {
+          $('#aiEndpoint').value = p.endpoint;
+          $('#aiModel').value = p.model;
+        }
+      });
+    }
 
     const addQForm = $('#addQuizForm');
     if (addQForm) {
       addQForm.addEventListener('submit', (e) => {
         e.preventDefault();
         const q = $('#newQuizQ').value.trim();
+        const a = $('#newQuizA').value.trim();
         if (!q) return;
         t.quiz = t.quiz || [];
-        t.quiz.push({ type: '自建', q, a: '结合你的笔记或代码运行结果自行核对。' });
+        t.quiz.push({ type: '自建', q, a: a || '结合你的笔记或代码运行结果自行核对。' });
         save();
         renderQuizModal(t);
         renderList();
@@ -2348,6 +2801,28 @@
       }
       case 'quiz': openQuiz(id); break;
       case 'close-quiz': closeQuiz(); break;
+      case 'auto-grade': runAutoGrade(id); break;
+      case 'toggle-ai-cfg': {
+        ui.showAiCfg = !ui.showAiCfg;
+        const t = getTask(ui.quizTaskId);
+        if (t) renderQuizModal(t);
+        break;
+      }
+      case 'save-ai-cfg': {
+        aiCfg = {
+          preset: $('#aiPreset').value,
+          endpoint: $('#aiEndpoint').value.trim(),
+          model: $('#aiModel').value.trim(),
+          apiKey: $('#aiKey').value.trim(),
+          enabled: $('#aiEnabled').checked && !!$('#aiKey').value.trim()
+        };
+        saveAiCfg();
+        ui.showAiCfg = false;
+        const t = getTask(ui.quizTaskId);
+        if (t) renderQuizModal(t);
+        toast(aiCfg.enabled ? `已启用 AI 深度批改（${aiCfg.model}）` : '已切换为本地智能采分点批改');
+        break;
+      }
       case 'toggle-ans': {
         const ans = document.getElementById('qans-' + el.dataset.idx);
         if (ans) {
